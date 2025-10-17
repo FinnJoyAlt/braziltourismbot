@@ -1,151 +1,81 @@
 import streamlit as st
 import pandas as pd
-import math
-from pathlib import Path
+import altair as alt
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+# --- Load dataset ---
+df = pd.read_csv("dataset_190_braziltourism.csv")
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+st.set_page_config(page_title="Brazil Tourism Insights", layout="wide")
+st.title("🇧🇷 Macaw: Brazil Tourism Insights Dashboard")
+st.markdown("Explore general tourism patterns and get personalized travel insights!")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+# --- TOP SECTION: General charts ---
+col1, col2 = st.columns(2)
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
-
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
-
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
-
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
+with col1:
+    st.subheader("Age Distribution of Tourists")
+    age_chart = alt.Chart(df).mark_bar(color="#4CAF50").encode(
+        x=alt.X("Age:Q", bin=alt.Bin(maxbins=20), title="Age"),
+        y=alt.Y("count()", title="Number of Tourists")
     )
+    st.altair_chart(age_chart, use_container_width=True)
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+with col2:
+    st.subheader("Income vs Travel Cost")
+    scatter = alt.Chart(df).mark_circle(size=60, color="#2196F3").encode(
+        x=alt.X("Income:Q", title="Income"),
+        y=alt.Y("Travel_cost:Q", title="Travel Cost"),
+        tooltip=["Age", "Income", "Travel_cost"]
+    ).interactive()
+    st.altair_chart(scatter, use_container_width=True)
 
-    return gdp_df
+# --- MIDDLE SECTION: User Input ---
+st.markdown("---")
+st.header("✈️ Personal Trip Estimator")
 
-gdp_df = get_gdp_data()
+with st.form("user_input_form"):
+    st.markdown("Please provide some basic information to personalize your travel estimate:")
 
-# -----------------------------------------------------------------------------
-# Draw the actual page
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        user_age = st.number_input("Your Age", min_value=10, max_value=100, value=30)
+    with col2:
+        user_gender = st.selectbox("Gender", options=["Male", "Female"])
+    with col3:
+        user_income = st.number_input("Monthly Income (R$)", min_value=0.0, value=500.0, step=100.0)
+    with col4:
+        user_traveltype = st.selectbox("Travel Type", options=["Active", "Passive"])
 
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
+    submitted = st.form_submit_button("Calculate My Travel Insights")
 
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
+# --- BOTTOM SECTION: Personalized output ---
+if submitted:
+    st.markdown("---")
+    st.header("🧳 Your Estimated Travel Insights")
 
-# Add some spacing
-''
-''
+    # Dummy calculation for now
+    estimated_cost = user_income * 0.15 + (100 if user_gender == "Female" else 80)
+    st.metric(label="Estimated Travel Cost (R$)", value=f"{estimated_cost:.2f}")
 
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
+    # Example: comparison to dataset averages
+    avg_cost = df["Travel_cost"].mean()
+    avg_income = df["Income"].mean()
 
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
+    st.write(f"Average travel cost in the dataset: **R$ {avg_cost:.2f}**")
+    st.write(f"Average income in the dataset: **R$ {avg_income:.2f}**")
 
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+    # Optional visualization: show user on scatter chart
+    st.subheader("How You Compare to Others")
+    df_user = pd.DataFrame({
+        "Income": [user_income],
+        "Travel_cost": [estimated_cost]
+    })
+    chart = (
+        alt.Chart(df)
+        .mark_circle(size=40, color="lightgray")
+        .encode(x="Income", y="Travel_cost") +
+        alt.Chart(df_user)
+        .mark_point(size=150, color="red", shape="triangle-up")
+        .encode(x="Income", y="Travel_cost")
+    )
+    st.altair_chart(chart, use_container_width=True)
